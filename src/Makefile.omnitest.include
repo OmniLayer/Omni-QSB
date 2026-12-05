@@ -34,7 +34,13 @@ OMNICORE_TEST_CPP = \
   omnicore/test/tally_tests.cpp \
   omnicore/test/uint256_extensions_tests.cpp \
   omnicore/test/utils_tx.cpp \
-  omnicore/test/version_tests.cpp
+  omnicore/test/version_tests.cpp \
+  omnicore/test/qsb_local_verifier_tests.cpp \
+  omnicore/test/qsb_job_builder_tests.cpp \
+  omnicore/test/qsb_morpheus_client_tests.cpp \
+  omnicore/test/qsb_pregen_pool_tests.cpp \
+  omnicore/test/qsb_lumerin_transport_tests.cpp \
+  omnicore/test/qsb_wallet_tests.cpp
 
 if ENABLE_WALLET
 OMNICORE_TEST_CPP += omnicore/test/funded_send_tests.cpp

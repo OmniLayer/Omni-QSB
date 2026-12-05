@@ -98,6 +98,8 @@ class COutput;
 class CScript;
 class CWalletTx;
 struct FeeCalculation;
+struct QSBScriptMaterial;
+struct QSBConfig;
 enum class FeeEstimateMode;
 class ReserveDestination;
 
@@ -721,6 +723,12 @@ private:
     // ScriptPubKeyMan::GetID. In many cases it will be the hash of an internal structure
     std::map<uint256, std::unique_ptr<ScriptPubKeyMan>> m_spk_managers;
 
+    //! Quantum-Safe Bitcoin wallet integration (opaque pointer)
+    //! This is void* to avoid requiring QSBWallet symbols in standalone
+    //! tools like bitcoin-wallet that only link libbitcoin_wallet_a,
+    //! not libbitcoin_server_a where QSBWallet is defined.
+    void* m_qsbWallet{nullptr};
+
 public:
     /*
      * Main wallet lock.
@@ -763,11 +771,7 @@ public:
     {
     }
 
-    ~CWallet()
-    {
-        // Should not have slots connected at this point.
-        assert(NotifyUnload.empty());
-    }
+    ~CWallet();
 
     bool IsCrypted() const;
     bool IsLocked() const override;
@@ -1225,6 +1229,75 @@ public:
 
     //! Connect the signals from ScriptPubKeyMans to the signals in CWallet
     void ConnectScriptPubKeyManNotifiers();
+
+    // Quantum-Safe Bitcoin pool management
+    /**! Start the QSB pre-generation pool */
+    bool StartQSBPool();
+    /**! Stop the QSB pre-generation pool */
+    void StopQSBPool();
+    /**! Get status of QSB pool (ready count, target, running) */
+    void GetQSBPoolStatus(int& ready_count, int& target_count, bool& is_running) const;
+
+    /**!
+     * Create a new QSB address from the pool.
+     * Acquires HORS key material from the pre-gen pool, assembles the
+     * output script (currently stub), and returns the QSB ID.
+     *
+     * NOTE: AssembleQSBOutput() is currently a stub awaiting Avihu's
+     * reference library. Returns a placeholder OP_RETURN script for now.
+     *
+     * @param[out] outQsbId       The QSB identifier (Hash160 of commitments)
+     * @param[out] outScriptPubKey The bare scriptPubKey
+     * @param[in]  timeout_ms     Max wait time (0 = non-blocking)
+     * @return true if address created, false if pool empty or QSB disabled
+     */
+    bool CreateQSBAddress(uint160& outQsbId, CScript& outScriptPubKey, int timeout_ms = 0);
+
+    /**
+     * Take pending material for a QSB address (created but not yet funded).
+     * Consumes the pending entry.
+     */
+    bool TakeQSBPendingMaterial(const uint160& qsbId,
+                                QSBScriptMaterial& material,
+                                CScript& script);
+
+    /**
+     * Register a funding outpoint for a QSB address: moves pending material
+     * into the spend-side store keyed by the actual funding outpoint.
+     */
+    bool RegisterQSBFunding(const uint160& qsbId, const COutPoint& outpoint, CAmount amount);
+
+    /**
+     * Store QSB material for a funded outpoint.
+     */
+    void StoreQSBMaterial(const COutPoint& outpoint,
+                          const QSBScriptMaterial& material,
+                          const QSBConfig& config,
+                          const CScript& script,
+                          CAmount amount);
+
+    /**
+     * Create a spending transaction for a QSB UTXO.
+     *
+     * @param[in]  qsbOutpoint  The funded QSB outpoint
+     * @param[in]  destScript   Destination scriptPubKey
+     * @param[in]  omniPayload  Optional Omni OP_RETURN payload
+     * @param[in]  locktime     nLockTime from GPU pinning search
+     * @param[in]  r1_indices   Round 1 selected HORS indices
+     * @param[in]  r2_indices   Round 2 selected HORS indices
+     * @param[out] outTx        The constructed spending transaction
+     * @param[out] outError     Error message on failure
+     * @return true on success
+     */
+    bool CreateQSBSpendTx(const COutPoint& qsbOutpoint,
+                           const CScript& destScript,
+                           const std::vector<unsigned char>& omniPayload,
+                           uint32_t locktime,
+                           const std::vector<int>& r1_indices,
+                           const std::vector<int>& r2_indices,
+                           CMutableTransaction& outTx,
+                           std::string& outError);
+
 };
 
 /**

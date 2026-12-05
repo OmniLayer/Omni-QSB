@@ -33,6 +33,9 @@
 #include <validation.h>
 #include <wallet/coincontrol.h>
 #include <wallet/fees.h>
+#include <univalue.h>
+
+#include <omnicore/qsb/qsb_wallet.h>
 
 #include <algorithm>
 #include <assert.h>
@@ -4201,6 +4204,13 @@ void CWallet::postInitProcess()
 
     // Update wallet transactions with current mempool transactions.
     chain().requestMempoolTransactions(*this);
+
+    // Start the QSB pre-generation pool now that the wallet is fully loaded.
+    // StartQSBPool is idempotent (creates QSBWallet once, Initialize() is
+    // re-entrant). This is the documented auto-start hook that RPCs assume
+    // ("the pool starts automatically when wallet loads") — nothing else
+    // calls it in the daemon path.
+    StartQSBPool();
 }
 
 bool CWallet::BackupWallet(const std::string& strDest) const
@@ -4445,4 +4455,103 @@ void CWallet::ConnectScriptPubKeyManNotifiers()
         spk_man->NotifyWatchonlyChanged.connect(NotifyWatchonlyChanged);
         spk_man->NotifyCanGetAddressesChanged.connect(NotifyCanGetAddressesChanged);
     }
+}
+
+// Destructor defined here (not inline in header).
+// QSBWallet lifecycle is managed explicitly via StartQSBPool/StopQSBPool.
+// The m_qsbWallet pointer is null for tools like bitcoin-wallet that don't use QSB.
+CWallet::~CWallet()
+{
+    // Should not have slots connected at this point.
+    assert(NotifyUnload.empty());
+    // Note: QSBWallet is destroyed in StopQSBPool(), not here.
+    // This allows standalone wallet tools (bitcoin-wallet) to link without
+    // requiring QSB symbols from libbitcoin_server_a.
+    m_qsbWallet = nullptr;
+}
+
+// Quantum-Safe Bitcoin pool management
+bool CWallet::StartQSBPool()
+{
+    LOCK(cs_wallet);
+    if (!m_qsbWallet) {
+        m_qsbWallet = new QSBWallet();
+    }
+    static_cast<QSBWallet*>(m_qsbWallet)->Initialize();
+    return true;
+}
+
+void CWallet::StopQSBPool()
+{
+    LOCK(cs_wallet);
+    if (m_qsbWallet) {
+        static_cast<QSBWallet*>(m_qsbWallet)->Shutdown();
+        delete static_cast<QSBWallet*>(m_qsbWallet);
+        m_qsbWallet = nullptr;
+    }
+}
+
+void CWallet::GetQSBPoolStatus(int& ready_count, int& target_count, bool& is_running) const
+{
+    // Null check: bitcoin-wallet standalone tool never calls StartQSBPool(),
+    // so m_qsbWallet stays nullptr. Return safe defaults.
+    if (!m_qsbWallet) {
+        ready_count = 0;
+        target_count = 0;
+        is_running = false;
+        return;
+    }
+    static_cast<QSBWallet*>(m_qsbWallet)->GetPoolStatus(ready_count, target_count, is_running);
+}
+
+bool CWallet::CreateQSBAddress(uint160& outQsbId, CScript& outScriptPubKey, int timeout_ms)
+{
+    // Null check: QSB not enabled on this wallet
+    if (!m_qsbWallet) {
+        return false;
+    }
+
+    return static_cast<QSBWallet*>(m_qsbWallet)->CreateQSBAddress(outQsbId, outScriptPubKey, timeout_ms);
+}
+
+void CWallet::StoreQSBMaterial(const COutPoint& outpoint,
+                                const QSBScriptMaterial& material,
+                                const QSBConfig& config,
+                                const CScript& script,
+                                CAmount amount)
+{
+    if (!m_qsbWallet) return;
+    static_cast<QSBWallet*>(m_qsbWallet)->StoreMaterial(outpoint, material, config, script, amount);
+}
+
+bool CWallet::TakeQSBPendingMaterial(const uint160& qsbId,
+                                      QSBScriptMaterial& material,
+                                      CScript& script)
+{
+    if (!m_qsbWallet) return false;
+    return static_cast<QSBWallet*>(m_qsbWallet)->TakePendingMaterial(qsbId, material, script);
+}
+
+bool CWallet::RegisterQSBFunding(const uint160& qsbId, const COutPoint& outpoint, CAmount amount)
+{
+    if (!m_qsbWallet) return false;
+    return static_cast<QSBWallet*>(m_qsbWallet)->RegisterFunding(qsbId, outpoint, amount);
+}
+
+bool CWallet::CreateQSBSpendTx(const COutPoint& qsbOutpoint,
+                                const CScript& destScript,
+                                const std::vector<unsigned char>& omniPayload,
+                                uint32_t locktime,
+                                const std::vector<int>& r1_indices,
+                                const std::vector<int>& r2_indices,
+                                CMutableTransaction& outTx,
+                                std::string& outError)
+{
+    if (!m_qsbWallet) {
+        outError = "QSB not enabled on this wallet";
+        return false;
+    }
+    return static_cast<QSBWallet*>(m_qsbWallet)->CreateQSBSpendTx(
+        qsbOutpoint, destScript, omniPayload, locktime,
+        r1_indices, r2_indices, outTx, outError);
 }

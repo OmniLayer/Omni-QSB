@@ -241,6 +241,9 @@ CMainConsensusParams::CMainConsensusParams()
     SCRIPTHASH_BLOCK = 322000;
     MULTISIG_BLOCK = 0;
     NULLDATA_BLOCK = 395000;
+    // QSB bare script support (Quantum-Safe Bitcoin)
+    // TODO: set real activation height ~6 months after successful testnet validation
+    QSB_BLOCK = std::numeric_limits<int>::max();
     // Transaction restrictions:
     MSC_ALERT_BLOCK = 0;
     MSC_SEND_BLOCK = 249498;
@@ -286,6 +289,7 @@ CTestNetConsensusParams::CTestNetConsensusParams()
     SCRIPTHASH_BLOCK = 0;
     MULTISIG_BLOCK = 0;
     NULLDATA_BLOCK = 0;
+    QSB_BLOCK = 0; // QSB enabled immediately on testnet
     // Transaction restrictions:
     MSC_ALERT_BLOCK = 0;
     MSC_SEND_BLOCK = 0;
@@ -331,6 +335,7 @@ CRegTestConsensusParams::CRegTestConsensusParams()
     SCRIPTHASH_BLOCK = 0;
     MULTISIG_BLOCK = 0;
     NULLDATA_BLOCK = 0;
+    QSB_BLOCK = 0; // QSB enabled immediately on regtest
     // Transaction restrictions:
     MSC_ALERT_BLOCK = 0;
     MSC_SEND_BLOCK = 0;
@@ -424,6 +429,9 @@ bool IsAllowedInputType(int whichType, int nBlock)
 
         case TX_SCRIPTHASH:
             return (params.SCRIPTHASH_BLOCK <= nBlock);
+
+        case TX_QSB_BARE:
+            return (params.QSB_BLOCK <= nBlock);
     }
 
     return false;
@@ -449,6 +457,9 @@ bool IsAllowedOutputType(int whichType, int nBlock)
 
         case TX_NULL_DATA:
             return (params.NULLDATA_BLOCK <= nBlock);
+
+        case TX_QSB_BARE:
+            return (params.QSB_BLOCK <= nBlock);
     }
 
     return false;
